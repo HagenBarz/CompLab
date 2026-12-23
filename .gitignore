@@ -1,0 +1,25 @@
+# Build artifacts (Projucer / LinuxMakefile)
+plugins/*/Builds/LinuxMakefile/build/
+plugins/*/Builds/LinuxMakefile/pre_build/
+*.o
+*.d
+*.a
+*.so
+*.vst3/
+*.lv2/
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+*~
+*.swp
+*.swo
+.vscode/
+.idea/
+*.user
+
+# Temporary / local test files
+docs/ruler_*.png
+*.bak
+*.tmp
+*.log
