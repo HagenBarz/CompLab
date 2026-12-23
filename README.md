@@ -1,6 +1,6 @@
 # CompLab
 
-**CompLab** is an open-source suite of **14 precision dynamics processors** and a dedicated **dual-slot compressor analysis instrument (`CompLab Analyzer`)** built with C++17 and JUCE 8 by **Haba the Jut**.
+**CompLab** is an open-source suite of **14 precision dynamics processors** and a dedicated **dual-slot compressor analysis instrument (`CompLab Analyzer`)** built with C++17 and JUCE.
 
 Every compressor in the suite models a distinct historical or modern dynamics topology — from optical T4B cells, feedback FETs, and variable-mu tubes to diode bridges, Zener limiters, PWM choppers, 4-band phase-aligned multiband dynamics, and zero-phase STFT spectral processing. All 14 processors are calibrated and verified against hardware schematics and reference measurements using the bundled `CompLab Analyzer`.
 
