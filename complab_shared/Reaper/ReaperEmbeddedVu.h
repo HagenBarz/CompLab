@@ -89,12 +89,12 @@ public:
     ~ReaperEmbeddedVuExtension() override = default;
 
 #if COMPLAB_HAS_REAPER_EMBED
-    int32_t queryIEditController (const Steinberg::TUID iid, void** obj) override
+    int32_t queryIEditController (const Steinberg::TUID targetIid, void** obj) override
     {
         if (obj == nullptr)
             return Steinberg::kInvalidArgument;
 
-        if (std::memcmp (iid, Steinberg::IReaperUIEmbedInterface_iid, sizeof (Steinberg::TUID)) == 0)
+        if (std::memcmp (targetIid, Steinberg::IReaperUIEmbedInterface_iid, sizeof (Steinberg::TUID)) == 0)
         {
             embedInterface.addRef();
             *obj = static_cast<Steinberg::IReaperUIEmbedInterface*> (&embedInterface);
@@ -113,13 +113,13 @@ private:
         {
         }
 
-        Steinberg::tresult PLUGIN_API queryInterface (const Steinberg::TUID iid, void** obj) override
+        Steinberg::tresult PLUGIN_API queryInterface (const Steinberg::TUID targetIid, void** obj) override
         {
             if (obj == nullptr)
                 return Steinberg::kInvalidArgument;
 
-            if (std::memcmp (iid, Steinberg::FUnknown_iid, sizeof (Steinberg::TUID)) == 0
-             || std::memcmp (iid, Steinberg::IReaperUIEmbedInterface_iid, sizeof (Steinberg::TUID)) == 0)
+            if (std::memcmp (targetIid, Steinberg::FUnknown_iid, sizeof (Steinberg::TUID)) == 0
+             || std::memcmp (targetIid, Steinberg::IReaperUIEmbedInterface_iid, sizeof (Steinberg::TUID)) == 0)
             {
                 addRef();
                 *obj = static_cast<Steinberg::IReaperUIEmbedInterface*> (this);

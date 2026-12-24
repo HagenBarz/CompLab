@@ -71,9 +71,8 @@ public:
         slopeRaw = apvts.getRawParameterValue (slopeParamID);
 
         // Precompute Hann window for background FFT
-        constexpr float kTwoPi = juce::MathConstants<float>::twoPi;
         for (int i = 0; i < MultibandMeterData::kFftSize; ++i)
-            hannWindow[static_cast<size_t> (i)] = 0.5f * (1.0f - std::cos (kTwoPi * static_cast<float> (i)
+            hannWindow[static_cast<size_t> (i)] = 0.5f * (1.0f - std::cos (juce::MathConstants<float>::twoPi * static_cast<float> (i)
                                                                            / static_cast<float> (MultibandMeterData::kFftSize - 1)));
 
         spectrumDbSmoothed.fill (-96.0f);
