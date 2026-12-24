@@ -193,8 +193,8 @@ public:
         const float pivotY = face.getBottom() + face.getHeight() * 0.30f;
         const float arcR   = face.getHeight() * 0.96f;
 
-        constexpr float angleLeft  = -0.74f; // ~ -42 deg
-        constexpr float angleRight =  0.74f; // ~ +42 deg
+        static constexpr float angleLeft  = -0.74f; // ~ -42 deg
+        static constexpr float angleRight =  0.74f; // ~ +42 deg
 
         auto normToAngle = [] (float n) noexcept
         {

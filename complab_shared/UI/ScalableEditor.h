@@ -69,8 +69,8 @@ public:
         setResizable (true, true);
         setResizeLimits (minW, minH, maxW, maxH);
 
-        if (auto* constrainer = getConstrainer())
-            constrainer->setFixedAspectRatio (aspect);
+        if (auto* aspectConstrainer = getConstrainer())
+            aspectConstrainer->setFixedAspectRatio (aspect);
     }
 
     void paint (juce::Graphics& g) override

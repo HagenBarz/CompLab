@@ -355,8 +355,8 @@ private:
         const float maxArcFromW = (face.getWidth() * 0.45f) / 0.675f; // sin(0.74) ~= 0.674
         const float arcR        = std::min (maxArcFromH, maxArcFromW);
 
-        constexpr float angleLeft  = -0.74f;
-        constexpr float angleRight =  0.74f;
+        static constexpr float angleLeft  = -0.74f;
+        static constexpr float angleRight =  0.74f;
 
         auto normToAngle = [] (float n) noexcept
         {
