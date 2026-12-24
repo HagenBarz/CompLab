@@ -26,7 +26,7 @@ Every compressor in the suite models a distinct historical or modern dynamics to
 | **CompLab Spectral** | Zero-Phase STFT Spectral Dynamics Processor | Resonance Smooth, Spectral Comp, Sidechain Carve, Spectral Balance | 1024 / 2048 / 4096 smp | 28 | [Details](plugins/CompLab%20Spectral/README.md) |
 | **CompLab Analyzer** | Dual-Slot A/B Compressor Measurement Suite | GEN / SLOT A / SLOT B (6 measurement views) | 0 smp | — | [Details](plugins/CompLab%20Analyzer/README.md) |
 
-**Total:** 15 plugins (`VST3`, `LV2`, `Standalone`), **45 distinct compressor models/modes**, and **287 factory presets** organized by mixing & mastering application.
+**Total:** 15 plugins (`VST3`, `LV2`, `AU`, `Standalone`), **45 distinct compressor models/modes**, and **287 factory presets** organized by mixing & mastering application.
 
 ---
 
@@ -59,10 +59,13 @@ Every compressor in the suite models a distinct historical or modern dynamics to
 
 ```text
 CompLab/
-├── Makefile                  # Root build orchestrator for all 15 plugins
+├── CMakeLists.txt            # Cross-platform CMake build (Linux, Windows, macOS)
+├── Makefile                  # Linux Projucer/LinuxMakefile orchestrator
 ├── LICENSE                   # GNU General Public License v3.0
-├── README.md                 # Suite overview and build instructions
-├── complab_shared/           # Shared JUCE module (DSP, Presets, UI, REAPER/LV2 bridges)
+├── README.md                 # Suite overview, gallery, and build instructions
+├── .github/workflows/        # Automated cross-platform GitHub Release CI
+├── scripts/                  # Local Linux release packager
+├── complab_shared/           # Shared JUCE module (DSP, Presets, UI, REAPER bridge)
 └── plugins/
     ├── CompLab Opto/         # Individual plugin project (README.md, .jucer, Source/, Builds/)
     ├── CompLab FET/
@@ -72,7 +75,33 @@ CompLab/
 
 ---
 
-## Building from Source (Linux)
+## Prebuilt Downloads
+
+Prebuilt cross-platform releases are available on the **[Releases](https://github.com/HagenBarz/CompLab/releases)** page:
+
+- **Linux (`x86_64`):** `VST3` + `LV2` (`tar.gz` with `install.sh` / `uninstall.sh`)
+- **Windows (`x64`):** `VST3` (`zip` with `install.bat` / `uninstall.bat`)
+- **macOS (`Universal arm64 + x86_64`):** `VST3` + `AU` (`zip` with `install.sh` / `uninstall.sh`, ad-hoc signed)
+
+---
+
+## Building from Source
+
+### Cross-Platform CMake Build (Linux, Windows, macOS)
+
+CMake automatically fetches JUCE 8 (or uses a local checkout via `-DCOMPLAB_JUCE_DIR=/path/to/JUCE`):
+
+```bash
+# Configure (builds VST3+LV2 on Linux, VST3 on Windows, VST3+AU on macOS)
+cmake -B build-cmake -DCMAKE_BUILD_TYPE=Release
+
+# Build all 15 plugins
+cmake --build build-cmake --config Release --parallel
+```
+
+To build a macOS Universal Binary (`arm64 + x86_64`), pass `-DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"`.
+
+### Linux Makefile Build (Projucer)
 
 ### Requirements
 

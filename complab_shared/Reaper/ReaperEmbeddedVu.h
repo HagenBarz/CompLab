@@ -43,7 +43,9 @@
 
  #include <pluginterfaces/base/funknown.h>
 
- #ifndef _WIN32
+ #ifdef _WIN32
+  #include <basetsd.h>
+ #else
   #ifndef INT_PTR
    #define INT_PTR std::intptr_t
    #define COMPLAB_DEFINED_INT_PTR 1

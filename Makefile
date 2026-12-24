@@ -54,7 +54,7 @@ DIR_ANALYZER := plugins/CompLab Analyzer/Builds/LinuxMakefile
 
 PLUGINS := opto fet 4000 2500 160 670 124 mu updown 33609 zener pwm mb4 spectral analyzer
 
-.PHONY: all debug release vst3 lv2 standalone clean help \
+.PHONY: all debug release vst3 lv2 standalone package clean help \
         $(PLUGINS) $(addprefix clean-,$(PLUGINS))
 
 all: $(PLUGINS)
@@ -73,6 +73,9 @@ lv2:
 
 standalone:
 	@$(MAKE) all CONFIG=$(CONFIG) TARGET=Standalone
+
+package:
+	@./scripts/package-linux-release.sh
 
 opto:
 	@echo "=== Building CompLab Opto ($(BUILD_TAG) / $(TARGET)) ==="
@@ -165,6 +168,7 @@ help:
 	@echo "  make release                                                                          Build all 15 plugins (Release, all formats)"
 	@echo "  make opto|fet|4000|2500|160|670|124|mu|updown|33609|zener|pwm|mb4|spectral|analyzer   Build a single plugin"
 	@echo "  make vst3|lv2|standalone                  Build only one format for all plugins"
+	@echo "  make package                              Package built VST3 & LV2 bundles into dist/*.tar.gz"
 	@echo "  make clean                                Clean Debug & Release builds for all plugins"
 	@echo ""
 	@echo "Options:"

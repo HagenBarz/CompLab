@@ -1,4 +1,7 @@
-# Build artifacts (Projucer / LinuxMakefile)
+# Build artifacts (Projucer / LinuxMakefile / CMake)
+dist/
+build-cmake/
+build/
 plugins/*/Builds/LinuxMakefile/build/
 plugins/*/Builds/LinuxMakefile/pre_build/
 *.o
@@ -20,6 +23,7 @@ Thumbs.db
 
 # Temporary / local test files
 docs/ruler_*.png
+docs/mpv-command.txt
 *.bak
 *.tmp
 *.log
