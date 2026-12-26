@@ -1,25 +1,22 @@
-# Build artifacts (Projucer / LinuxMakefile / CMake)
-dist/
-build-cmake/
-build/
-plugins/*/Builds/LinuxMakefile/build/
-plugins/*/Builds/LinuxMakefile/pre_build/
-*.o
-*.d
-*.a
-*.so
-*.vst3/
-*.lv2/
+# JUCE Projucer generated folders (keep *.jucer tracked)
+Builds/
+JuceLibraryCode/
 
-# OS & editor files
-.DS_Store
-Thumbs.db
-*~
-*.swp
-*.swo
+# CMake build directories & local packaging
+build/
+build-cmake/
+dist/
+
+# IDE & OS files
 .vscode/
 .idea/
-*.user
+*.swp
+*~
+.DS_Store
+Thumbs.db
+# Per-plugin Projucer generated folders (keep *.jucer tracked)
+plugins/*/Builds/
+plugins/*/JuceLibraryCode/
 
 # Temporary / local test files
 docs/ruler_*.png

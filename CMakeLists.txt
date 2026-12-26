@@ -1,36 +1,52 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(CompLab VERSION 1.0.0 LANGUAGES C CXX)
+# macOS defaults (Universal Binary arm64 + x86_64, macOS 11.0+)
+if(APPLE)
+    if(NOT DEFINED CMAKE_OSX_DEPLOYMENT_TARGET OR CMAKE_OSX_DEPLOYMENT_TARGET STREQUAL "")
+        set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "Minimum macOS deployment version")
+    endif()
+    if(NOT DEFINED CMAKE_OSX_ARCHITECTURES OR CMAKE_OSX_ARCHITECTURES STREQUAL "")
+        set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "macOS build architectures")
+    endif()
+endif()
+
+set(PLUGIN_VERSION "1.0.0" CACHE STRING "Plugin version (major.minor.patch)")
+project(CompLab VERSION ${PLUGIN_VERSION} LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
-
-if(APPLE)
-    set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "Minimum macOS deployment version")
-endif()
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
 if(MSVC)
     # Static MSVC runtime (/MT) so Windows VST3 bundles run without external VC++ redistributables
     set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 endif()
 
-# Option to point to an existing local JUCE checkout; otherwise fetch JUCE 8 automatically
+# JUCE discovery: JUCE_DIR / COMPLAB_JUCE_DIR / ENV{JUCE_DIR} or FetchContent
+set(JUCE_DIR "" CACHE PATH "Path to a local JUCE checkout")
 set(COMPLAB_JUCE_DIR "" CACHE PATH "Path to existing local JUCE repository (optional)")
-set(COMPLAB_JUCE_TAG "8.0.8" CACHE STRING "JUCE git tag fetched when COMPLAB_JUCE_DIR is empty")
+set(JUCE_GIT_TAG "9.0.7" CACHE STRING "JUCE git tag")
+option(PLUGIN_COPY_AFTER_BUILD "Copy plugins after build" OFF)
 option(COMPLAB_ENABLE_LTO "Enable Link-Time Optimization (higher memory and link time)" OFF)
 
-if(COMPLAB_JUCE_DIR AND EXISTS "${COMPLAB_JUCE_DIR}/CMakeLists.txt")
-    message(STATUS "Using local JUCE directory: ${COMPLAB_JUCE_DIR}")
-    add_subdirectory("${COMPLAB_JUCE_DIR}" "${CMAKE_BINARY_DIR}/juce" EXCLUDE_FROM_ALL)
-    set(COMPLAB_JUCE_SOURCE_DIR "${COMPLAB_JUCE_DIR}")
+if(NOT JUCE_DIR AND COMPLAB_JUCE_DIR AND EXISTS "${COMPLAB_JUCE_DIR}/CMakeLists.txt")
+    set(JUCE_DIR "${COMPLAB_JUCE_DIR}")
+elseif(NOT JUCE_DIR AND DEFINED ENV{JUCE_DIR} AND EXISTS "$ENV{JUCE_DIR}/CMakeLists.txt")
+    set(JUCE_DIR "$ENV{JUCE_DIR}")
+endif()
+
+if(JUCE_DIR AND EXISTS "${JUCE_DIR}/CMakeLists.txt")
+    message(STATUS "Using local JUCE at ${JUCE_DIR}")
+    add_subdirectory("${JUCE_DIR}" "${CMAKE_BINARY_DIR}/juce" EXCLUDE_FROM_ALL)
+    set(COMPLAB_JUCE_SOURCE_DIR "${JUCE_DIR}")
 else()
     include(FetchContent)
-    message(STATUS "Fetching JUCE ${COMPLAB_JUCE_TAG} from GitHub...")
+    message(STATUS "Fetching JUCE ${JUCE_GIT_TAG}")
     FetchContent_Declare(
         JUCE
         GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
-        GIT_TAG        ${COMPLAB_JUCE_TAG}
+        GIT_TAG        ${JUCE_GIT_TAG}
         GIT_SHALLOW    TRUE
     )
     FetchContent_MakeAvailable(JUCE)
@@ -59,26 +75,43 @@ endif()
 
 set(COMPLAB_FORMATS "${COMPLAB_DEFAULT_FORMATS}" CACHE STRING "Plugin formats to build")
 
+set(_extra_plugin_args "")
+if(NOT DEFINED ENV{CI})
+    if(APPLE AND DEFINED ENV{HOME})
+        list(APPEND _extra_plugin_args VST3_COPY_DIR "$ENV{HOME}/Library/Audio/Plug-Ins/VST3/Haba the Jut")
+    elseif(UNIX AND DEFINED ENV{HOME})
+        list(APPEND _extra_plugin_args VST3_COPY_DIR "$ENV{HOME}/.vst3/Haba the Jut")
+    elseif(WIN32 AND DEFINED ENV{CommonProgramFiles})
+        file(TO_CMAKE_PATH "$ENV{CommonProgramFiles}" _win_common_files)
+        list(APPEND _extra_plugin_args VST3_COPY_DIR "${_win_common_files}/VST3/Haba the Jut")
+    endif()
+endif()
+
 function(complab_add_plugin TARGET_NAME PRODUCT_NAME FOLDER_NAME PLUGIN_CODE SLUG VST3_SUBCAT)
     juce_add_plugin(${TARGET_NAME}
-        VERSION                     ${PROJECT_VERSION}
+        VERSION                     "${PROJECT_VERSION}"
         COMPANY_NAME                "Haba the Jut"
         COMPANY_WEBSITE             "https://hagenbarz.de"
         COMPANY_EMAIL               "mail@hagenbarz.de"
+        COMPANY_COPYRIGHT           "Copyright (C) Haba the Jut"
         BUNDLE_ID                   "com.HabatheJut.${SLUG}"
         IS_SYNTH                    FALSE
         NEEDS_MIDI_INPUT            FALSE
         NEEDS_MIDI_OUTPUT           FALSE
         IS_MIDI_EFFECT              FALSE
         EDITOR_WANTS_KEYBOARD_FOCUS FALSE
-        COPY_PLUGIN_AFTER_BUILD     FALSE
+        COPY_PLUGIN_AFTER_BUILD     ${PLUGIN_COPY_AFTER_BUILD}
         PLUGIN_MANUFACTURER_CODE    HbTJ
         PLUGIN_CODE                 ${PLUGIN_CODE}
         FORMATS                     ${COMPLAB_FORMATS}
         PRODUCT_NAME                "${PRODUCT_NAME}"
+        PLUGIN_NAME                 "${PRODUCT_NAME}"
         VST3_CATEGORIES             Fx ${VST3_SUBCAT}
         LV2URI                      "https://hagenbarz.de/plugins/${SLUG}"
         AU_MAIN_TYPE                kAudioUnitType_Effect
+        NEEDS_WEB_BROWSER           FALSE
+        NEEDS_CURL                  FALSE
+        ${_extra_plugin_args}
     )
 
     juce_generate_juce_header(${TARGET_NAME})
@@ -102,6 +135,7 @@ function(complab_add_plugin TARGET_NAME PRODUCT_NAME FOLDER_NAME PLUGIN_CODE SLU
             JUCE_USE_CURL=0
             JUCE_VST3_CAN_REPLACE_VST2=0
             JUCE_STRICT_REFCOUNTEDPOINTER=1
+            $<$<BOOL:${WIN32}>:NOMINMAX>
     )
 
     if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang|AppleClang")

@@ -1,0 +1,451 @@
+name: Build
+
+env:
+  ARTIFACT_PREFIX: CompLab
+  RELEASE_TITLE: CompLab
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*'
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to assign this build to (e.g. v1.0.1) — leave empty for a regular CI build'
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            platform: linux-x86_64
+          - os: windows-latest
+            platform: windows-x86_64
+          - os: macos-latest
+            platform: macos-universal
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Resolve version
+        id: ver
+        shell: bash
+        run: |
+          RAW="${{ inputs.version }}"
+          if [[ -z "$RAW" && "${{ github.ref_type }}" == "tag" ]]; then
+            RAW="${{ github.ref_name }}"
+          fi
+
+          if [[ -n "$RAW" ]]; then
+            CLEAN="${RAW#v}"
+            if [[ ! "$CLEAN" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::error::Invalid version '$RAW'. Expected format: vMAJOR.MINOR.PATCH (e.g. v1.0.1)"
+              exit 1
+            fi
+            echo "tag=v${CLEAN}" >> "$GITHUB_OUTPUT"
+            echo "cmake_version=${CLEAN}" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=dev" >> "$GITHUB_OUTPUT"
+            echo "cmake_version=" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            zip ninja-build pkg-config \
+            libasound2-dev libfreetype-dev libfontconfig1-dev \
+            libx11-dev libxcomposite-dev libxcursor-dev libxext-dev \
+            libxinerama-dev libxrandr-dev libxrender-dev libgl1-mesa-dev
+
+      - name: Install Ninja (macOS)
+        if: runner.os == 'macOS'
+        run: brew install ninja
+
+      - name: Configure (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          CMAKE_ARGS=(-S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCOMPLAB_FORMATS="VST3;LV2")
+          if [[ -n "${{ steps.ver.outputs.cmake_version }}" ]]; then
+            CMAKE_ARGS+=("-DPLUGIN_VERSION=${{ steps.ver.outputs.cmake_version }}")
+          fi
+          cmake "${CMAKE_ARGS[@]}"
+
+      - name: Configure (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          CMAKE_ARGS=(-S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 -DCOMPLAB_FORMATS="VST3;AU")
+          if [[ -n "${{ steps.ver.outputs.cmake_version }}" ]]; then
+            CMAKE_ARGS+=("-DPLUGIN_VERSION=${{ steps.ver.outputs.cmake_version }}")
+          fi
+          cmake "${CMAKE_ARGS[@]}"
+
+      - name: Configure (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $args = @("-S", ".", "-B", "build", "-A", "x64", "-DCOMPLAB_FORMATS=VST3")
+          if ("${{ steps.ver.outputs.cmake_version }}" -ne "") {
+            $args += "-DPLUGIN_VERSION=${{ steps.ver.outputs.cmake_version }}"
+          }
+          cmake @args
+
+      - name: Build
+        run: cmake --build build --config Release --parallel 4
+
+      - name: Package (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE="${{ env.ARTIFACT_PREFIX }}-${{ steps.ver.outputs.tag }}-${{ matrix.platform }}"
+          STAGE="dist/${BASE}"
+          mkdir -p "${STAGE}/VST3" "${STAGE}/LV2"
+
+          find build -type d -name "*.vst3" -path "*_artefacts/*" -exec cp -a {} "${STAGE}/VST3/" \;
+          find build -type d -name "*.lv2"  -path "*_artefacts/*" -exec cp -a {} "${STAGE}/LV2/" \;
+
+          VST3_COUNT=$(find "${STAGE}/VST3" -maxdepth 1 -type d -name "*.vst3" | wc -l)
+          LV2_COUNT=$(find "${STAGE}/LV2" -maxdepth 1 -type d -name "*.lv2" | wc -l)
+          echo "Packaged ${VST3_COUNT} VST3 and ${LV2_COUNT} LV2 bundles."
+          test "${VST3_COUNT}" -eq 15
+          test "${LV2_COUNT}" -eq 15
+
+          find "${STAGE}" -type f -name "*.so" -exec strip --strip-unneeded {} +
+          cp -a README.md LICENSE "${STAGE}/"
+
+          cat > "${STAGE}/install.sh" <<'EOF'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+          INSTALL_VST3=1
+          INSTALL_LV2=1
+          SYSTEM_WIDE=0
+          UNINSTALL=0
+
+          usage() {
+            cat <<USAGE
+          CompLab - Linux Installer (15 plugins)
+
+          Usage:
+            ./install.sh                  Install VST3 & LV2 for current user
+            ./install.sh --vst3-only      Install VST3 only (~/.vst3/Haba the Jut/)
+            ./install.sh --lv2-only       Install LV2 only (~/.lv2/)
+            ./install.sh --uninstall      Remove user installation
+            sudo ./install.sh --system    Install system-wide (/usr/local)
+            sudo ./install.sh --system --uninstall
+                                          Remove system-wide installation
+          USAGE
+          }
+
+          for arg in "$@"; do
+            case "$arg" in
+              --vst3-only) INSTALL_LV2=0 ;;
+              --lv2-only)  INSTALL_VST3=0 ;;
+              --system)    SYSTEM_WIDE=1 ;;
+              --uninstall) UNINSTALL=1 ;;
+              -h|--help)   usage; exit 0 ;;
+              *)           echo "Unknown option: $arg" >&2; usage; exit 1 ;;
+            esac
+          done
+
+          if [[ $SYSTEM_WIDE -eq 1 ]]; then
+            if [[ $(id -u) -ne 0 ]]; then
+              echo "Error: --system requires root privileges (run with sudo)." >&2
+              exit 1
+            fi
+            VST3_DIR="/usr/local/lib/vst3/Haba the Jut"
+            LV2_DIR="/usr/local/lib/lv2"
+          else
+            VST3_DIR="${HOME}/.vst3/Haba the Jut"
+            LV2_DIR="${HOME}/.lv2"
+          fi
+
+          if [[ $UNINSTALL -eq 1 ]]; then
+            for name in "CompLab 124" "CompLab 160" "CompLab 2500" "CompLab 33609" "CompLab 4000" \
+                        "CompLab 670" "CompLab Analyzer" "CompLab FET" "CompLab MB 4" "CompLab Mu" \
+                        "CompLab Opto" "CompLab PWM" "CompLab Spectral" "CompLab UpDown" "CompLab Zener"; do
+              rm -rf "${VST3_DIR}/${name}.vst3" "${LV2_DIR}/${name}.lv2"
+            done
+            rmdir "${VST3_DIR}" 2>/dev/null || true
+            echo "[OK] Removed CompLab plugins."
+            exit 0
+          fi
+
+          if [[ $INSTALL_VST3 -eq 1 ]]; then
+            mkdir -p "${VST3_DIR}"
+            cp -a "${SCRIPT_DIR}/VST3/"*.vst3 "${VST3_DIR}/"
+            echo "[OK] Installed 15 VST3 plugins -> ${VST3_DIR}/"
+          fi
+          if [[ $INSTALL_LV2 -eq 1 ]]; then
+            mkdir -p "${LV2_DIR}"
+            cp -a "${SCRIPT_DIR}/LV2/"*.lv2 "${LV2_DIR}/"
+            echo "[OK] Installed 15 LV2 plugins  -> ${LV2_DIR}/"
+          fi
+          echo "Done! Rescan plugins in your DAW."
+          EOF
+          chmod +x "${STAGE}/install.sh"
+
+          (cd dist && zip -r -y "${BASE}.zip" "${BASE}" >/dev/null && sha256sum "${BASE}.zip" > "${BASE}.sha256")
+          rm -rf "${STAGE}"
+          ls -lh "dist/${BASE}.zip" "dist/${BASE}.sha256"
+
+      - name: Package (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE="${{ env.ARTIFACT_PREFIX }}-${{ steps.ver.outputs.tag }}-${{ matrix.platform }}"
+          STAGE="dist/${BASE}"
+          mkdir -p "${STAGE}/VST3" "${STAGE}/AU"
+
+          find build -type d -name "*.vst3"      -path "*_artefacts/*" -exec cp -a {} "${STAGE}/VST3/" \;
+          find build -type d -name "*.component" -path "*_artefacts/*" -exec cp -a {} "${STAGE}/AU/" \;
+
+          VST3_COUNT=$(find "${STAGE}/VST3" -maxdepth 1 -type d -name "*.vst3" | wc -l | tr -d ' ')
+          AU_COUNT=$(find "${STAGE}/AU" -maxdepth 1 -type d -name "*.component" | wc -l | tr -d ' ')
+          echo "Packaged ${VST3_COUNT} VST3 and ${AU_COUNT} AU bundles."
+          test "${VST3_COUNT}" -eq 15
+          test "${AU_COUNT}" -eq 15
+
+          for b in "${STAGE}/VST3/"*.vst3 "${STAGE}/AU/"*.component; do
+            codesign --force --deep --sign - "${b}"
+          done
+
+          cp -a README.md LICENSE "${STAGE}/"
+
+          cat > "${STAGE}/install.sh" <<'EOF'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+          VST3_DIR="${HOME}/Library/Audio/Plug-Ins/VST3/Haba the Jut"
+          AU_DIR="${HOME}/Library/Audio/Plug-Ins/Components"
+
+          if [[ "${1:-}" == "--uninstall" ]]; then
+            for name in "CompLab 124" "CompLab 160" "CompLab 2500" "CompLab 33609" "CompLab 4000" \
+                        "CompLab 670" "CompLab Analyzer" "CompLab FET" "CompLab MB 4" "CompLab Mu" \
+                        "CompLab Opto" "CompLab PWM" "CompLab Spectral" "CompLab UpDown" "CompLab Zener"; do
+              rm -rf "${VST3_DIR}/${name}.vst3" "${AU_DIR}/${name}.component"
+            done
+            rmdir "${VST3_DIR}" 2>/dev/null || true
+            echo "[OK] Removed CompLab plugins."
+            exit 0
+          fi
+
+          mkdir -p "${VST3_DIR}" "${AU_DIR}"
+          cp -R "${SCRIPT_DIR}/VST3/"*.vst3 "${VST3_DIR}/"
+          cp -R "${SCRIPT_DIR}/AU/"*.component "${AU_DIR}/"
+          xattr -dr com.apple.quarantine "${VST3_DIR}/CompLab"*.vst3 "${AU_DIR}/CompLab"*.component 2>/dev/null || true
+          echo "[OK] Installed 15 VST3 plugins -> ${VST3_DIR}/"
+          echo "[OK] Installed 15 AU plugins   -> ${AU_DIR}/"
+          echo "Done! Rescan plugins in your DAW."
+          EOF
+          chmod +x "${STAGE}/install.sh"
+
+          ditto -c -k --sequesterRsrc --keepParent "${STAGE}" "dist/${BASE}.zip"
+          (cd dist && shasum -a 256 "${BASE}.zip" > "${BASE}.sha256")
+          rm -rf "${STAGE}"
+          ls -lh "dist/${BASE}.zip" "dist/${BASE}.sha256"
+
+      - name: Package (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $Base = "${{ env.ARTIFACT_PREFIX }}-${{ steps.ver.outputs.tag }}-${{ matrix.platform }}"
+          $Stage = "dist/$Base"
+          New-Item -ItemType Directory -Force -Path "$Stage/VST3" | Out-Null
+
+          $bundles = Get-ChildItem -Path "build" -Directory -Recurse -Filter "*.vst3" |
+            Where-Object { $_.FullName -match "_artefacts\\Release\\VST3\\" }
+          foreach ($b in $bundles) {
+            Copy-Item -Path $b.FullName -Destination "$Stage/VST3" -Recurse -Force
+          }
+
+          $count = (Get-ChildItem -Path "$Stage/VST3" -Directory -Filter "*.vst3").Count
+          Write-Host "Packaged $count Windows VST3 bundles."
+          if ($count -ne 15) { throw "Expected 15 VST3 bundles, found $count" }
+
+          Copy-Item -Force "README.md", "LICENSE" "$Stage/"
+
+          @'
+          @echo off
+          setlocal
+          set "DEST=%CommonProgramFiles%\VST3\Haba the Jut"
+          echo Installing 15 CompLab VST3 plugins to "%DEST%"...
+          if not exist "%DEST%" mkdir "%DEST%"
+          if errorlevel 1 (
+            echo ERROR: Could not create "%DEST%". Please right-click install.bat and choose "Run as administrator".
+            pause
+            exit /b 1
+          )
+          xcopy /E /I /Y "%~dp0VST3\*.vst3" "%DEST%\" >nul
+          if errorlevel 1 (
+            echo ERROR: Copy failed. Please run install.bat as Administrator.
+            pause
+            exit /b 1
+          )
+          echo [OK] Installed 15 CompLab VST3 plugins! Rescan plugins in your DAW.
+          pause
+          '@ | Set-Content -Path "$Stage/install.bat" -Encoding ASCII
+
+          @'
+          @echo off
+          setlocal
+          set "DEST=%CommonProgramFiles%\VST3\Haba the Jut"
+          echo Removing CompLab VST3 plugins from "%DEST%"...
+          for %%P in (
+            "CompLab 124" "CompLab 160" "CompLab 2500" "CompLab 33609" "CompLab 4000"
+            "CompLab 670" "CompLab Analyzer" "CompLab FET" "CompLab MB 4" "CompLab Mu"
+            "CompLab Opto" "CompLab PWM" "CompLab Spectral" "CompLab UpDown" "CompLab Zener"
+          ) do (
+            if exist "%DEST%\%%~P.vst3" rmdir /S /Q "%DEST%\%%~P.vst3"
+          )
+          echo [OK] Removed CompLab VST3 plugins.
+          pause
+          '@ | Set-Content -Path "$Stage/uninstall.bat" -Encoding ASCII
+
+          $ZipPath = "dist/$Base.zip"
+          Compress-Archive -Path $Stage -DestinationPath $ZipPath -Force
+          $Hash = (Get-FileHash -Algorithm SHA256 -Path $ZipPath).Hash.ToLower()
+          "$Hash  $Base.zip`n" | Set-Content -Path "dist/$Base.sha256" -Encoding ASCII -NoNewline
+          Remove-Item -Path $Stage -Recurse -Force
+          Get-ChildItem "dist/$Base.*"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ env.ARTIFACT_PREFIX }}-${{ steps.ver.outputs.tag }}-${{ matrix.platform }}
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    name: Assign build to release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.version != ''
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          path: release-artifacts
+          merge-multiple: true
+
+      - name: Upload to GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          RAW="${{ inputs.version }}"
+          if [[ -z "$RAW" ]]; then
+            RAW="${{ github.ref_name }}"
+          fi
+          TAG="v${RAW#v}"
+          PREFIX="${{ env.ARTIFACT_PREFIX }}"
+          TITLE="${{ env.RELEASE_TITLE }}"
+
+          cat > release-notes.md <<EOF
+          # ${TITLE} ${TAG}
+
+          Cross-platform release of **${TITLE}**, an open-source suite of **14 calibrated dynamics processors** and the **CompLab Analyzer** dual-slot measurement instrument (15 plugins total).
+
+          > For a full suite overview, gallery, and build-from-source instructions, see the [README](https://github.com/${GH_REPO}#readme).
+
+          ## Included Plugins (15)
+          - **Classic & Vintage:** CompLab Opto, FET, 4000, 2500, 160, 670, 124, Mu, 33609, Zener, PWM
+          - **Modern & Surgical:** CompLab UpDown, MB 4 (4-Band), Spectral (Zero-Phase STFT)
+          - **Measurement:** CompLab Analyzer (Transfer, Envelope, Harmonics, Sidechain, Linear, Stereo)
+
+          ## Downloads
+
+          Each archive includes a matching \`.sha256\` checksum file, \`LICENSE\`, \`README.md\`, and an installer script.
+
+          | Platform | Archive | Checksum | Included Formats |
+          | :--- | :--- | :--- | :--- |
+          | Linux (\`x86_64\`) | \`${PREFIX}-${TAG}-linux-x86_64.zip\` | \`${PREFIX}-${TAG}-linux-x86_64.sha256\` | VST3, LV2 |
+          | macOS (Universal \`arm64\` + \`x86_64\`, macOS 11+) | \`${PREFIX}-${TAG}-macos-universal.zip\` | \`${PREFIX}-${TAG}-macos-universal.sha256\` | VST3, AU |
+          | Windows (\`x86_64\`) | \`${PREFIX}-${TAG}-windows-x86_64.zip\` | \`${PREFIX}-${TAG}-windows-x86_64.sha256\` | VST3 |
+
+          ## Installation
+
+          ### Linux (\`x86_64\`)
+          \`\`\`bash
+          unzip ${PREFIX}-${TAG}-linux-x86_64.zip
+          cd ${PREFIX}-${TAG}-linux-x86_64
+          ./install.sh
+          \`\`\`
+          *(Supports \`--vst3-only\`, \`--lv2-only\`, \`--uninstall\`, and \`sudo ./install.sh --system\`.)*
+
+          Manual target paths:
+          - VST3: \`~/.vst3/Haba the Jut/\`
+          - LV2: \`~/.lv2/\`
+
+          ### macOS (Universal \`arm64\` + \`x86_64\`)
+          \`\`\`bash
+          unzip ${PREFIX}-${TAG}-macos-universal.zip
+          cd ${PREFIX}-${TAG}-macos-universal
+          ./install.sh
+          \`\`\`
+          *(Ad-hoc signed, not Apple-notarized; \`./install.sh\` automatically clears \`com.apple.quarantine\`. Use \`./install.sh --uninstall\` to remove.)*
+
+          Manual target paths:
+          - VST3: \`~/Library/Audio/Plug-Ins/VST3/Haba the Jut/\`
+          - AU: \`~/Library/Audio/Plug-Ins/Components/\`
+
+          ### Windows (\`x86_64\`)
+          Extract \`${PREFIX}-${TAG}-windows-x86_64.zip\` and right-click \`install.bat\` → **Run as administrator** (use \`uninstall.bat\` to remove).
+
+          Manual target path:
+          - VST3: \`C:\\Program Files\\Common Files\\VST3\\Haba the Jut\\\`
+
+          ## Verifying Checksums
+
+          **Linux:**
+          \`\`\`bash
+          sha256sum -c ${PREFIX}-${TAG}-linux-x86_64.sha256
+          \`\`\`
+
+          **macOS:**
+          \`\`\`bash
+          shasum -a 256 -c ${PREFIX}-${TAG}-macos-universal.sha256
+          \`\`\`
+
+          **Windows (PowerShell):**
+          \`\`\`powershell
+          Get-FileHash .\\${PREFIX}-${TAG}-windows-x86_64.zip -Algorithm SHA256
+          Get-Content .\\${PREFIX}-${TAG}-windows-x86_64.sha256
+          \`\`\`
+          EOF
+
+          if gh release view "$TAG" --repo "$GH_REPO" >/dev/null 2>&1; then
+            while IFS= read -r asset; do
+              [[ -n "$asset" ]] || continue
+              if [[ ! -f "release-artifacts/${asset}" ]]; then
+                gh release delete-asset "$TAG" "$asset" --repo "$GH_REPO" --yes
+              fi
+            done < <(gh release view "$TAG" --repo "$GH_REPO" --json assets --jq '.assets[].name')
+            gh release upload "$TAG" release-artifacts/* --repo "$GH_REPO" --clobber
+            gh release edit "$TAG" --repo "$GH_REPO" --title "${TITLE} ${TAG}" --notes-file release-notes.md
+          else
+            gh release create "$TAG" release-artifacts/* \
+              --repo "$GH_REPO" \
+              --target "${{ github.sha }}" \
+              --title "${TITLE} ${TAG}" \
+              --notes-file release-notes.md
+          fi

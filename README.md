@@ -26,7 +26,7 @@ Every compressor in the suite models a distinct historical or modern dynamics to
 | **CompLab Spectral** | Zero-Phase STFT Spectral Dynamics Processor | Resonance Smooth, Spectral Comp, Sidechain Carve, Spectral Balance | 1024 / 2048 / 4096 smp | 28 | [Details](plugins/CompLab%20Spectral/README.md) |
 | **CompLab Analyzer** | Dual-Slot A/B Compressor Measurement Suite | GEN / SLOT A / SLOT B (6 measurement views) | 0 smp | — | [Details](plugins/CompLab%20Analyzer/README.md) |
 
-**Total:** 15 plugins (`VST3`, `LV2`, `AU`, `Standalone`), **45 distinct compressor models/modes**, and **287 factory presets** organized by mixing & mastering application.
+**Total:** 15 plugins (`VST3`, `LV2`, `AU`), **45 distinct compressor models/modes**, and **287 factory presets** organized by mixing & mastering application.
 
 ---
 
@@ -55,19 +55,102 @@ Every compressor in the suite models a distinct historical or modern dynamics to
 
 ---
 
+## Formats
+
+- VST3 (Linux, macOS, Windows)
+- LV2 (Linux)
+- AU (macOS)
+
+## Downloads & Installation
+
+Prebuilt binaries for **Linux (`x86_64`)**, **macOS (Universal `arm64` + `x86_64`, macOS 11+)**, and **Windows (`x86_64`)** are available on the [Releases](https://github.com/HagenBarz/CompLab/releases) page as `.zip` archives with matching `.sha256` checksum files.
+
+### Linux (`x86_64`)
+
+```bash
+unzip CompLab-vX.Y.Z-linux-x86_64.zip
+cd CompLab-vX.Y.Z-linux-x86_64
+./install.sh
+```
+
+Supports `--vst3-only`, `--lv2-only`, `--uninstall`, and `sudo ./install.sh --system`.
+
+Manual plugin folders:
+- **VST3:** `~/.vst3/Haba the Jut/`
+- **LV2:** `~/.lv2/`
+
+### macOS (Universal `arm64` + `x86_64`)
+
+```bash
+unzip CompLab-vX.Y.Z-macos-universal.zip
+cd CompLab-vX.Y.Z-macos-universal
+./install.sh
+```
+
+Release builds are ad-hoc signed (not Apple-notarized); `./install.sh` automatically clears `com.apple.quarantine`. Use `./install.sh --uninstall` to remove.
+
+Manual plugin folders:
+- **VST3:** `~/Library/Audio/Plug-Ins/VST3/Haba the Jut/`
+- **AU:** `~/Library/Audio/Plug-Ins/Components/`
+
+### Windows (`x86_64`)
+
+Extract `CompLab-vX.Y.Z-windows-x86_64.zip` and right-click `install.bat` → **Run as administrator** (use `uninstall.bat` to remove).
+
+Manual plugin folder:
+- **VST3:** `C:\Program Files\Common Files\VST3\Haba the Jut\`
+
+### Verifying Checksums
+
+```bash
+# Linux
+sha256sum -c CompLab-vX.Y.Z-linux-x86_64.sha256
+
+# macOS
+shasum -a 256 -c CompLab-vX.Y.Z-macos-universal.sha256
+```
+
+```powershell
+# Windows (PowerShell)
+Get-FileHash .\CompLab-vX.Y.Z-windows-x86_64.zip -Algorithm SHA256
+Get-Content .\CompLab-vX.Y.Z-windows-x86_64.sha256
+```
+
+---
+
+## Building from Source
+
+### CMake (Recommended, Cross-Platform)
+
+Requirements:
+
+- CMake 3.22+
+- A C++17 compiler (GCC/Clang on Linux, Xcode/Clang on macOS, MSVC on Windows)
+- JUCE 9 (fetched automatically via CMake `FetchContent`, or pass a local checkout via `-DJUCE_DIR=/path/to/JUCE`)
+
+Configure and build (Release):
+
+```bash
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release --parallel
+```
+
+To automatically copy all 15 plugins to your plugin directories after building (including VST3 into `.../VST3/Haba the Jut/`), add `-DPLUGIN_COPY_AFTER_BUILD=ON`.
+
+---
+
 ## Repository Layout
 
 ```text
 CompLab/
-├── CMakeLists.txt            # Cross-platform CMake build (Linux, Windows, macOS)
-├── Makefile                  # Linux Projucer/LinuxMakefile orchestrator
-├── LICENSE                   # GNU General Public License v3.0
-├── README.md                 # Suite overview, gallery, and build instructions
-├── .github/workflows/        # Automated cross-platform GitHub Release CI
-├── scripts/                  # Local Linux release packager
-├── complab_shared/           # Shared JUCE module (DSP, Presets, UI, REAPER bridge)
+├── .github/workflows/build.yml  # Cross-platform CI & Release workflow
+├── CMakeLists.txt               # Cross-platform CMake build (Linux, Windows, macOS)
+├── LICENSE                      # GNU General Public License v3.0
+├── README.md                    # Suite overview, gallery, and build instructions
+├── complab_shared/              # Shared JUCE module (DSP, Presets, UI, REAPER bridge)
+├── docs/images/                 # Plugin UI screenshots
 └── plugins/
-    ├── CompLab Opto/         # Individual plugin project (README.md, .jucer, Source/, Builds/)
+    ├── CompLab Opto/            # Individual plugin project (README.md, .jucer, Source/)
     ├── CompLab FET/
     ├── ...
     └── CompLab Analyzer/
@@ -75,81 +158,23 @@ CompLab/
 
 ---
 
-## Prebuilt Downloads
+## Credits & Third-Party Libraries
 
-Prebuilt cross-platform releases are available on the **[Releases](https://github.com/HagenBarz/CompLab/releases)** page:
+- **[JUCE Framework](https://juce.com/) ([GitHub](https://github.com/juce-framework/JUCE))**  
+  Cross-platform C++ audio plugin and GUI framework by Raw Material Software Limited.  
+  *License: GNU General Public License v3.0 (GPL-3.0) / JUCE Commercial License.*
 
-- **Linux (`x86_64`):** `VST3` + `LV2` (`tar.gz` with `install.sh` / `uninstall.sh`)
-- **Windows (`x64`):** `VST3` (`zip` with `install.bat` / `uninstall.bat`)
-- **macOS (`Universal arm64 + x86_64`):** `VST3` + `AU` (`zip` with `install.sh` / `uninstall.sh`, ad-hoc signed)
-
----
-
-## Building from Source
-
-### Cross-Platform CMake Build (Linux, Windows, macOS)
-
-CMake automatically fetches JUCE 8 (or uses a local checkout via `-DCOMPLAB_JUCE_DIR=/path/to/JUCE`):
-
-```bash
-# Configure (builds VST3+LV2 on Linux, VST3 on Windows, VST3+AU on macOS)
-cmake -B build-cmake -DCMAKE_BUILD_TYPE=Release
-
-# Build all 15 plugins
-cmake --build build-cmake --config Release --parallel
-```
-
-To build a macOS Universal Binary (`arm64 + x86_64`), pass `-DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"`.
-
-### Linux Makefile Build (Projucer)
-
-### Requirements
-
-- **Compiler:** GCC or Clang with C++17 support
-- **JUCE:** JUCE 8 source tree (with `modules/` directory)
-- **System libraries (Linux):** `alsa`, `freetype2`, `fontconfig`, `libcurl`, `gtk+-3.0`, `webkit2gtk-4.1` (or `4.0`), `pkg-config`
-
-On Arch Linux:
-```bash
-sudo pacman -S base-devel pkgconf alsa-lib freetype2 fontconfig curl gtk3 webkit2gtk-4.1
-```
-
-On Debian / Ubuntu:
-```bash
-sudo apt install build-essential pkg-config libasound2-dev libfreetype-dev libfontconfig1-dev libcurl4-openssl-dev libgtk-3-dev libwebkit2gtk-4.1-dev
-```
-
-### Build Commands
-
-By default, the Makefiles look for JUCE modules at `$(HOME)/git/JUCE/modules`. You can override this path via `JUCE_MODULES_DIR`:
-
-```bash
-# Full optimized Release build (LTO, VST3 + LV2 + Standalone) for all 15 plugins
-make release JUCE_MODULES_DIR=/path/to/JUCE/modules -j$(nproc)
-
-# Build a single plugin in Release mode
-make spectral CONFIG=Release JUCE_MODULES_DIR=/path/to/JUCE/modules -j$(nproc)
-
-# Fast iteration build (-O3 without LTO, VST3 only, isolated build/fast directory)
-make fet FAST=1
-
-# Build only VST3 or LV2 across the whole suite
-make release TARGET=VST3
-make release TARGET=LV2
-
-# Clean all Debug and Release build artifacts
-make clean
-```
-
-Built plugins are automatically copied to your user plugin directories during the build:
-- **VST3:** `~/.vst3/Haba the Jut/`
-- **LV2:** `~/.lv2/`
-- **Standalone:** `plugins/<Plugin>/Builds/LinuxMakefile/build/`
-
-Run `make help` to see all available plugin targets and options.
+- **[Steinberg VST3 Interface](https://www.steinberg.net/)**  
+  VST is a registered trademark of Steinberg Media Technologies GmbH.
 
 ---
 
 ## License
 
-CompLab is released under the **GNU General Public License v3.0 (GPL-3.0)**. See [LICENSE](LICENSE) for full terms.
+Because this project uses the open-source edition of the **JUCE** framework, it is distributed under the **[GNU General Public License v3.0 (GPL-3.0)](LICENSE)**.
+
+---
+
+## Author
+
+**Hagen Barz** – [hagenbarz.de](https://hagenbarz.de)
